@@ -11,6 +11,7 @@ Makes, in ~/imu_data/pico_<date_time>/ (like the Controls/TemRover heading tests
   mag_calibration.png   magnetometer before and after calibration (3 views + field strength)
   imu_log_NNN.png       the newest recording: accel, calibrated gyro, calibrated magnetometer,
                         and the headings from the gyro and the magnetometer
+  imu_log_NNN_tilt.png  the same recording's vertical changes (roll and pitch), a separate plot
 """
 
 import argparse
@@ -28,6 +29,10 @@ if not os.environ.get("DISPLAY"):
     matplotlib.use("Agg")
 import matplotlib.pyplot as plt     # noqa: E402
 import numpy as np                  # noqa: E402
+
+# Roll and pitch maths shared with the Pico (RaspTestSeparate/tilt.py, plain Python)
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import tilt                         # noqa: E402
 
 PICO_FILES = ["/imu_calibration/bias_file_gyro.csv", "/imu_calibration/gyr_cal_record.csv",
               "/imu_calibration/mag_calibration.csv", "/imu_calibration/mag_record.csv"]
@@ -201,13 +206,14 @@ def kalman_heading(t, gyro_z, mag_heading_rad):
 
 
 def plot_log(folder, name=None, title=None, lines=("kalman",)):
-    """Plot one recording (default: the newest imu_log_NNN.csv in `folder`) as TWO images:
+    """Plot one recording (default: the newest imu_log_NNN.csv in `folder`) as THREE images:
 
       <name>_kalman.png   the Kalman heading on its own (0-360 deg), plus any extra heading
                           lines asked for in `lines` ("magnetometer", "gyro")
       <name>_sensors.png  the IMU data: calibrated gyro, calibrated magnetometer, accelerometer
+      <name>_tilt.png     the vertical changes on their own: roll and pitch (plot_tilt)
 
-    Returns [kalman image, sensors image] (or None if the file has no data)."""
+    Returns [kalman image, sensors image, tilt image] (or None if the file has no data)."""
     if name is None:
         logs = sorted(n for n in os.listdir(folder) if n.startswith("imu_log_") and n.endswith(".csv"))
         if not logs:
@@ -274,7 +280,41 @@ def plot_log(folder, name=None, title=None, lines=("kalman",)):
     sensors_png = base + "_sensors.png"
     fig.savefig(sensors_png, dpi=110)
     plt.close(fig)
-    return [kalman_png, sensors_png]
+    return [kalman_png, sensors_png, plot_tilt(rec, base + "_tilt.png", title)]
+
+
+def plot_tilt(rec, path, title):
+    """Vertical changes of one recording, separate from the heading: roll and pitch (gyro + accel
+    filter, thick; accelerometer alone, thin) and the gyro x/y rates. The heading is not affected."""
+    t = rec["t"]
+    f = tilt.TiltFilter()
+    filt, acc = np.zeros((len(t), 2)), np.zeros((len(t), 2))
+    for i in range(len(t)):
+        accel = tuple(float(rec["accel_" + a][i]) for a in "xyz")
+        gyro = tuple(float(rec["gyro_" + a][i]) for a in "xyz")
+        filt[i] = f.update(accel, gyro, float(t[i]))
+        acc[i] = tilt.accel_roll_pitch(accel)
+    filt, acc = np.degrees(filt), np.degrees(acc)
+    fig, (angle_ax, rate_ax) = plt.subplots(2, 1, figsize=(12, 7), sharex=True, gridspec_kw={"height_ratios": [2, 1]})
+    for k, (name, colour) in enumerate((("roll", "tab:purple"), ("pitch", "tab:brown"))):
+        angle_ax.plot(t, acc[:, k], lw=0.7, color=colour, alpha=0.5)
+        angle_ax.plot(t, filt[:, k], lw=1.4, color=colour, label="%s  (min %+.1f, max %+.1f deg)"
+                      % (name, filt[:, k].min(), filt[:, k].max()))
+    rate_ax.plot(t, np.degrees(rec["gyro_x"]), lw=1, color="tab:purple", label="gyro x (roll rate)")
+    rate_ax.plot(t, np.degrees(rec["gyro_y"]), lw=1, color="tab:brown", label="gyro y (pitch rate)")
+    angle_ax.set_title("Roll about x (+ = y side up), pitch about y (+ = nose down). Thick: gyro + accel, thin: accel only")
+    angle_ax.set_ylabel("deg")
+    rate_ax.set_title("Gyro x, y (calibrated)")
+    rate_ax.set_ylabel("deg/s")
+    rate_ax.set_xlabel("time (s)")
+    for a in (angle_ax, rate_ax):
+        a.grid(True)
+        a.legend(loc="upper left", fontsize=8)
+    fig.suptitle(title + " - tilt (vertical changes)")
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)
+    return path
 
 
 def main():

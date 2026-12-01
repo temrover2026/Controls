@@ -28,6 +28,8 @@ stores the data on the Pico's own flash.
 | `calibration.py` | Gyro bias, magnetometer calibration, and loading/applying the calibration |
 | `magfit.py`      | Ellipsoid fit for the magnetometer, without numpy |
 | `logger.py`      | Live view and CSV recording |
+| `tilt.py`        | Vertical changes: roll and pitch, gyro + accel tilt filter, tilt-compensated heading |
+| `dualslot.py`    | Power-on recording into `slot_new` / `slot_old` |
 | `util.py`        | File, LED, countdown and loop-timing helpers |
 
 ## Wiring
@@ -52,7 +54,7 @@ Use 3.3 V, as on the LattePanda. The Pimoroni board already has I2C pull-up resi
 ```bash
 pip install mpremote
 cd ~/workspace/Controls/RaspTestSeparate
-mpremote cp config.py icm20948.py magfit.py util.py calibration.py logger.py main.py :
+mpremote cp config.py icm20948.py magfit.py util.py tilt.py calibration.py logger.py dualslot.py main.py :
 mpremote reset
 mpremote repl            # shows the menu; Ctrl+] leaves, Ctrl+D restarts main.py
 ```
@@ -77,10 +79,26 @@ Steps:
 3. **Option 3:** turn the IMU slowly through *every* orientation. Spin it flat, then on each side, then upside down. A flat spin alone is refused, because the fit is 3D.
    - Your previous calibration is kept as `mag_calibration.csv.bak`.
    - The fit is centred on the mean of the samples first. Unlike Controls `calibrate_mag.py`, it still works when the rover's magnetic offset is as large as the Earth's field (about 40 µT was measured on the rover).
-4. **Option 1:** check that the calibrated gyro reads about 0 when still, and that the calibrated field length stays roughly constant as you turn it.
+4. **Option 1:** check that the calibrated gyro reads about 0 when still, and that the calibrated field length stays roughly constant as you turn it. The second line shows roll, pitch and the heading both flat and tilt-compensated (see "Vertical changes" below).
 5. **Option 4:** record data. Ctrl+C stops it; it also stops by itself when the flash is nearly full.
 
 The LED stays on during a countdown, blinks while recording, and is off when idle.
+
+## Vertical changes (tilt)
+
+The heading only uses horizontal changes: turning the IMU while it lies flat (gyro z plus the flat magnetometer heading). That is unchanged. `tilt.py` measures the vertical changes separately. Nothing in the heading uses them, and they are plotted and saved on their own:
+
+- **Roll** is rotation about x (positive when the +y side goes up). **Pitch** is rotation about y (positive when the +x end dips).
+- Roll and pitch come from the accelerometer, which reads gravity, blended with the integrated gyro x/y (`TiltFilter`, a complementary filter with a time constant of about 2 s at 10 Hz). The gyro keeps the angles smooth while the rover shakes; the accelerometer stops them drifting.
+
+| Where | Heading (horizontal) | Vertical changes (tilt) |
+|---|---|---|
+| `tools/live_heading.py` window | heading window, as before | **separate** tilt window |
+| saved by `live_heading.py` | `heading_test.csv`, `heading_test.png`, `live_heading.png` | `tilt_test.csv` (`t, roll, pitch, roll_accel, pitch_accel, gyro_x, gyro_y, accel_x/y/z`, angles in rad), `tilt_test.png`, `live_tilt.png` |
+| `plot_pico_results.py` / `fetch_pico_slots.py` | `<log>_kalman.png`, `<log>_sensors.png`, as before | `<log>_tilt.png` |
+| Pico menu 1 (live view) | — | second line: `roll`, `pitch` |
+
+In the tilt plots, the thick lines show the filter and the thin lines the accelerometer alone. The log files on the Pico are unchanged: tilt is worked out from the stored accelerometer and gyro. Test the heading with the IMU flat, then tilt it (nose up/down, then side up/down) for the vertical test. Tilting changes the flat magnetometer heading, so don't count that part of the run as a heading result.
 
 ## 4. Get the data onto the laptop
 

@@ -16,6 +16,7 @@
 import time
 
 import config
+import tilt
 import util
 
 COLUMNS = ["t", "accel_x", "accel_y", "accel_z", "gyro_x", "gyro_y", "gyro_z", "mag_x", "mag_y", "mag_z"]
@@ -23,8 +24,11 @@ RAW_COLUMNS = ["gyro_raw_x", "gyro_raw_y", "gyro_raw_z", "mag_raw_x", "mag_raw_y
 
 
 def live_view(imu, cal):
-    """Print raw and calibrated readings until Ctrl+C."""
-    print("\nLIVE VIEW (Ctrl+C to stop). gyro in deg/s, field in uT for easy reading.")
+    """Print raw and calibrated readings until Ctrl+C.
+
+    Second line: the vertical changes - roll and pitch from the accelerometer (tilt.py).
+    """
+    print("\nLIVE VIEW (Ctrl+C to stop). gyro in deg/s, field in uT, angles in deg for easy reading.")
     rate = util.Rate(config.LIVE_PRINT_HZ)
     try:
         while True:
@@ -38,6 +42,8 @@ def live_view(imu, cal):
             print("accel %6.2f %6.2f %6.2f m/s2 | gyro raw %6.2f %6.2f %6.2f cal %6.2f %6.2f %6.2f deg/s"
                   " | mag raw %6.1f %6.1f %6.1f cal %6.1f %6.1f %6.1f uT"
                   % (accel + tuple(v * 57.29578 for v in gyro + g) + tuple(v * 1e6 for v in mag + m)))
+            roll, pitch = tilt.accel_roll_pitch(accel)
+            print("      tilt: roll %+6.1f  pitch %+6.1f deg" % (roll * 57.29578, pitch * 57.29578))
             rate.sleep()
     except KeyboardInterrupt:
         print("  live view stopped")

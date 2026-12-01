@@ -79,7 +79,7 @@ def main():
         if os.path.exists(os.path.join(folder, csv_name)):
             made = plot_pico_results.plot_log(folder, csv_name, "%s slot %s: %s" % (board, slot, label))
             if made:
-                images += made                          # slot_X_kalman.png and slot_X_sensors.png
+                images += made                          # slot_X_kalman.png, slot_X_sensors.png, slot_X_tilt.png
     for image in images:
         print("image: " + image)
     plot_pico_results.open_images(images)
